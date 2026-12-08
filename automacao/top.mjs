@@ -2,6 +2,7 @@
 // Reels "Top N" pedido pelo bot (/top). Roteiro em REELS_TOP (JSON):
 //   { "title": "5 coisas que parecem bobas mas facilitam a vida", "items": [{ "id": 136, "sku": "CJ...", "fala": "..." }], "postar": false }
 import path from "path";
+import { tecladoSugerido } from "../lib/perfis.mjs";
 import { mkdir, writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
 import { createClient } from "@supabase/supabase-js";
@@ -95,7 +96,7 @@ async function main() {
         const { data, error: e } = await sb.from("reels_pendentes").insert({ offer_id: items[0].id, video_url, caption: legenda }).select("id").single();
         if (!e && data) { const { salvarMetaYouTube } = await import("./lib/youtube.mjs"); await salvarMetaYouTube(sb, data.id, { temVideo: items.some((it) => it.clipFile), titulo: r.title, top: true }).catch(() => {}); }
         if (e) throw new Error(e.message);
-        markup = { inline_keyboard: [[{ text: "📤 Postar no Instagram", callback_data: `pub:${data.id}` }], [{ text: "▶️ Postar no YouTube", callback_data: `yt:${data.id}` }], [{ text: "🗑️ Descartar", callback_data: `nopub:${data.id}` }]] };
+        markup = tecladoSugerido(data.id, r.title);
       } catch (e) { log(`  aprovação: ${e.message}`); }
     }
     await sendVideo(file, `🎬 Top ${items.length} (${seconds.toFixed(0)} s)${postarJa ? " · postando no Instagram…" : ""}\n\nLegenda:\n\n${legenda}`.slice(0, 1024), markup);

@@ -34,7 +34,7 @@ export async function GET(req) {
     const title = cleanTitle(o.title);
     const img = o.pin_image || o.image_url; // capa vertical do carrossel quando existe
     // direto para a Shopee (passando pelo /r, que conta o clique): o cookie de afiliado já fica no 1º clique
-    const link = `${origin}/r/${o.id}`;
+    const link = `${origin}/r/${o.id}?s=rss`;
     const desc = [
       `${title}${o.price ? ` por ${brl(o.price)}` : ""}.`,
       "Achadinho da Shopee: toque para ver o preço de hoje.",

@@ -6,6 +6,7 @@
 //   node reels2.mjs --oferta 91                   produto que já está na vitrine
 //   --postar                                      também posta no Instagram
 import path from "path";
+import { tecladoSugerido } from "../lib/perfis.mjs";
 import { writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
 import { createClient } from "@supabase/supabase-js";
@@ -19,7 +20,8 @@ const run = promisify(execFile);
 import { renderReel2 } from "./lib/reels2.mjs";
 import { shortName, brl, salesLabel } from "./lib/textos.mjs";
 import { hasTelegram, sendText, sendVideo } from "./lib/telegram.mjs";
-import { hasMeta, postReel, uploadPublic } from "./lib/social.mjs";
+import { hasMeta, postReel, postFacebookReel, paginasFacebook, uploadPublic } from "./lib/social.mjs";
+import { ehModa } from "./lib/moda.mjs";
 import { hasCJ, productBySku, productVideos, bestFreeVideo, downloadVideo } from "./lib/cj.mjs";
 import { BRAND } from "../lib/brand.mjs";
 import { claude, hasIA } from "./lib/ia.mjs";
@@ -218,11 +220,11 @@ async function main() {
   }
   if (opt("--cj")) {
     if (!hasCJ()) throw new Error("Falta o secret CJ_API_KEY");
-    const prod = await productBySku(opt("--cj"));
+    const prod = /^pid:/i.test(opt("--cj")) ? { pid: opt("--cj").slice(4).trim(), name: "produto escolhido no /cj" } : await productBySku(opt("--cj")); // "pid:ID" vem do botão do /cj
     if (!prod) throw new Error(`Não achei o SKU ${opt("--cj")} na CJ`);
     log(`CJ: ${prod.name}`);
     const vids = await productVideos(prod.pid);
-    const best = bestFreeVideo(vids);
+    const best = bestFreeVideo(vids, { minLado: /^pid:/i.test(opt("--cj")) ? 720 : 0 }) || (/^pid:/i.test(opt("--cj")) ? null : bestFreeVideo(vids));
     if (!best) throw new Error(`O produto ${opt("--cj")} tem ${vids.length} vídeo(s) na CJ, mas nenhum grátis`);
     const { mkdir } = await import("fs/promises");
     await mkdir(outDir, { recursive: true });
@@ -258,6 +260,11 @@ async function main() {
       if (offerId) await sb.from("offers").update({ title: visto.nome.slice(0, 120) }).eq("id", offerId).then(() => {}, () => {});
     }
   }
+  // produto sem foto (ex.: item só do TikTok Shop, só com o seu vídeo): um quadro do vídeo vira a foto do produto
+  if (!p.imageUrl && clip?.file) {
+    const q = path.join(outDir, "produto-quadro.jpg");
+    try { await run("ffmpeg", ["-y", "-loglevel", "error", "-ss", "1", "-i", clip.file, "-frames:v", "1", "-vf", "scale=1080:-2", q]); p.imageUrl = q; log("  sem foto do produto: usando um quadro do vídeo"); } catch (e) { log(`  quadro do vídeo: ${e.message}`); }
+  }
   const nome = shortName(p.name, 5);
   // sem capa no Reels: só o gancho da categoria entra na narração padrão (quando não há texto próprio)
   const cfg = await coverConfig();
@@ -265,9 +272,9 @@ async function main() {
   const c = cfg[slug] || {};
   const ganchos = c.ganchos?.length ? c.ganchos : ["Eu *não acreditei* quando vi isso"];
   const cover = { hook: ganchos[Math.floor(Date.now() / 3600000) % ganchos.length], accent: c.cor || BRAND.accent };
-  let fala = (process.env.REELS_FALA || "").replace(/(?:https?:\/\/|www\.)\S+/gi, " ").replace(/\s+/g, " ").trim().slice(0, 400);
+  let fala = (process.env.REELS_FALA || "").replace(/(?:https?:\/\/|www\.)\S+/gi, " ").replace(/\s+/g, " ").trim().slice(0, 550);
   // sem texto seu: com a chave da IA, a narração é escrita para este produto (senão usa o texto padrão)
-  if (!fala && (env("REELS_GERAR_FALA", "") === "1" || env("ANTHROPIC_API_KEY", ""))) fala = await gerarNarracao(p, { contexto: [visto?.det ? `O que aparece nas fotos: ${visto.det}` : "", nomeGenerico(env("REELS_CONTEXTO", "")) ? "" : env("REELS_CONTEXTO", "")].filter(Boolean).join(". "), generico: env("REELS_MODO", "").startsWith("link"), log });
+  if (!fala && (env("REELS_GERAR_FALA", "") === "1" || env("ANTHROPIC_API_KEY", ""))) fala = await gerarNarracao(p, { contexto: [visto?.det ? `O que aparece nas fotos: ${visto.det}` : "", nomeGenerico(env("REELS_CONTEXTO", "")) ? "" : env("REELS_CONTEXTO", "")].filter(Boolean).join(". "), generico: env("REELS_MODO", "").startsWith("link") || env("REELS_MODO", "").startsWith("tiktok"), tiktok: env("REELS_MODO", "").startsWith("tiktok"), log });
   if (fala) log(`Narração própria: "${fala}"`);
   // final: "me segue" + link da bio; o cupom só é citado se a vitrine tiver cupom ativo agora
   const agora = new Date().toISOString();
@@ -290,7 +297,7 @@ async function main() {
   // REELS_MODO pode vir com o formato junto: "shopee+mascara", "instagram+cheio"
   const [modoRaw, layoutRaw, ...opcoes] = env("REELS_MODO", "instagram").split("+");
   const semFrase = opcoes.includes("semfrase");
-  const modo = ["shopee", "link"].includes(modoRaw) ? modoRaw : "instagram";
+  const modo = ["shopee", "link", "tiktok"].includes(modoRaw) ? modoRaw : "instagram";
   // formato: máscara (headline em cima, vídeo no meio, chamada embaixo) ou tela cheia; sem escolha, sorteia
   // sem escolha no pedido: vale o /formato do bot (bot_config "formato"); senão sorteia
   let padrao = env("REELS_LAYOUT", "");
@@ -305,6 +312,7 @@ async function main() {
   const ganchoTopo = layout !== "mascara" && clip?.file ? headline : "";
   if (modo === "link") log("Modo link: final genérico chamando para o link abaixo (sem citar a loja)");
   if (modo === "shopee") log("Modo Shopee Vídeo: final chamando para o produto vinculado");
+  if (modo === "tiktok") log("Modo TikTok Shop: gancho de problema/resultado e final chamando para o produto marcado (sem citar a Shopee)");
   const { file, seconds, scenes } = await renderReel2(p, { cover, nome, number: `#${offerId}`, outDir, clip, fala, cupom, avatar, modo, layout: layout === "puro" ? "limpo" : layout, semTexto: layout === "puro", headline, ganchoTopo, handle: BRAND.handle, log });
 
   // ---------- versão do YouTube: só quando há imagem em movimento (vídeo real ou 2+ fotos) ----------
@@ -312,7 +320,7 @@ async function main() {
   const { hasYouTube: temYT } = await import("./lib/youtube.mjs");
   const temVideo = Boolean(clip?.file) && (temVideoEnviado || fotosBaixadas.length === 0 || fotosBaixadas.length >= 2);
   let yt = { temVideo, titulo: "", file: null };
-  if (temVideo && temYT() && modo !== "shopee") {
+  if (temVideo && temYT() && modo !== "shopee" && modo !== "tiktok") {
     try {
       const gancho = headline || (await gerarHeadline(p, { fala, log })) || "";
       yt.titulo = gancho.replace(/\*/g, "");
@@ -332,7 +340,7 @@ async function main() {
     "",
     "🔖 Salva pra não perder e manda pra quem precisa!",
     `🔎 Link na bio! Procura o #${offerId} na busca da vitrine${cupom ? " (e tem cupom da Shopee lá 🎟️)" : ""}.`,
-    `➕ Me segue pra ver um achado novo todo dia${BRAND.canalTelegram ? "\n🔥 No link da bio tem o grupo VIP do Telegram, com ofertas que só saem lá" : ""}`,
+    `➕ Me segue pra ver um achado novo todo dia${BRAND.canalTelegram ? "\n🎟️ Tem cupom pra resgatar no grupo VIP do Telegram, com ofertas que só saem lá: o link tá na bio" : ""}`,
     "",
     "#achadinhos #achadinhosshopee #shopee #achadosdashopee #comprinhas",
   ].join("\n");
@@ -343,20 +351,22 @@ async function main() {
   await makePinImage({ id: offerId, title: p.name, image_url: p.imageUrl, price: p.price, sales: p.sales, rating: p.rating }, { log }).catch((e) => log(`  pin: ${e.message}`));
 
   // Shopee Vídeo: não tem postagem automática; o vídeo vai para o Telegram para você subir no app
-  if (modo === "shopee" || modo === "link") {
+  if (modo === "shopee" || modo === "link" || modo === "tiktok") {
     const { data: off } = await sb.from("offers").select("link").eq("id", offerId).maybeSingle();
     // legenda do Shopee Vídeo: até 150 caracteres, com hashtags de busca do produto
-    const legShopee = await gerarLegendaShopee(p, { fala, generico: modo === "link", log });
+    const legShopee = await gerarLegendaShopee(p, { fala, generico: modo === "link" || modo === "tiktok", log });
     await writeFile(path.join(outDir, "legenda-shopee.txt"), legShopee + "\n");
     if (hasTelegram()) {
-      const info = modo === "link"
+      const info = modo === "tiktok"
+        ? `🎵 TikTok Shop #${offerId} (${seconds.toFixed(0)} s)\nNo app do TikTok: postar → Adicionar link → Produtos → escolha o produto do TikTok Shop (o mesmo produto, se ele existir lá). O link da Shopee NÃO vale no TikTok Shop.${resumoAnalise() ? `\n\n${resumoAnalise()}` : ""}\n\nLegenda 👇`
+        : modo === "link"
         ? `🔗 Vídeo com link #${offerId} (${seconds.toFixed(0)} s)\nPoste com o link do produto${off?.link ? `:\n${off.link}` : ""}${resumoAnalise() ? `\n\n${resumoAnalise()}` : ""}\n\nLegenda (${legShopee.length}/150) 👇`
         : `🛍️ Shopee Vídeo #${offerId} (${seconds.toFixed(0)} s)\nNo app Shopee: Vídeo → postar → vincule o produto #${offerId}${off?.link ? `\n${off.link}` : ""}${resumoAnalise() ? `\n\n${resumoAnalise()}` : ""}\n\nLegenda (${legShopee.length}/150) 👇`;
       // botão que copia SÓ a legenda
       try { await sendVideo(file, info.slice(0, 1024), { inline_keyboard: [[{ text: "📋 Copiar legenda", copy_text: { text: legShopee } }]] }); }
       catch (e) { log(`  botão de copiar recusado (${e.message}); enviando sem`); await sendVideo(file, info.slice(0, 1024)); }
       await sendText(legShopee).catch(() => {}); // a legenda sozinha, também fácil de copiar
-      log("Enviado no Telegram (Shopee Vídeo).");
+      log("Enviado no Telegram (Shopee Vídeo / TikTok Shop).");
     }
     console.log(scenes.map((x, i) => `${i + 1}. [${x.key}] ${x.say}`).join("\n"));
     return;
@@ -376,7 +386,7 @@ async function main() {
           const ytUrl = yt.file && yt.file !== file ? (await uploadPublic([yt.file], `reels2yt-${offerId}-${Date.now()}`, "video/mp4"))[0] : null;
           await salvarMetaYouTube(sb, data.id, { temVideo: yt.temVideo && Boolean(yt.file), titulo: yt.titulo, videoUrl: ytUrl });
         } catch (e) { log(`  meta YouTube: ${e.message}`); }
-        markup = { inline_keyboard: [[{ text: "📤 Postar no Instagram", callback_data: `pub:${data.id}` }], [{ text: "▶️ Postar no YouTube", callback_data: `yt:${data.id}` }], [{ text: "🗑️ Descartar", callback_data: `nopub:${data.id}` }]] };
+        markup = tecladoSugerido(data.id, p.name);
       } catch (e) { log(`  aprovação: ${e.message}`); }
     }
     await sendVideo(file, `🎬 Reels #${offerId} (${seconds.toFixed(0)} s)${postarJa ? " · postando no Instagram…" : ""}${resumoAnalise() ? `\n\n${resumoAnalise()}` : ""}\n\nLegenda:\n\n${legenda}`.slice(0, 1024), markup);
@@ -386,13 +396,30 @@ async function main() {
     log("Não postei no Instagram: vídeo só com foto parada (o Instagram não entrega). Ficou no Telegram para você decidir.");
   } else if (postarJa) {
     if (!hasMeta()) throw new Error("Falta META_PAGE_TOKEN para postar.");
-    const url = await postReel(file, legenda, `reels2-${offerId}`);
-    log(`Postado: ${url}`);
+    const moda = ehModa(p.name);
+    if (moda) log("Produto de moda: vai só para o Instagram Look da Moda.");
+    const url = await postReel(file, legenda, `reels2-${offerId}`, { moda });
+    log(`Postado${moda ? " (Look da Moda)" : ""}: ${url}`);
+    // Facebook Reels: mesmo vídeo, legenda com o link direto da Shopee (desligue com FB_REELS=nao)
+    if (process.env.META_PAGE_ID && env("FB_REELS", "") !== "nao") {
+      try {
+        const { data: offFb } = await sb.from("offers").select("link").eq("id", offerId).maybeSingle();
+        const [fbUrl] = await uploadPublic([file], `fbreel-${offerId}-${Date.now()}`, "video/mp4");
+        const desc = legenda.replace(/\n+(#\S+\s*)+$/, "") + (offFb?.link ? `\n\n🛒 Compre aqui: ${offFb.link}` : "");
+        for (const pg of paginasFacebook()) {
+          try {
+            const fbReel = await postFacebookReel(fbUrl, desc, pg);
+            log(`Postado no Facebook (${pg.nome}): ${fbReel}`);
+            if (hasTelegram()) await sendText(`📘 Reels no Facebook (${pg.nome}): ${fbReel}`).catch(() => {});
+          } catch (e) { log(`  Facebook Reels (${pg.nome}): ${e.message}`); if (hasTelegram()) await sendText(`❌ Facebook Reels (${pg.nome}): ${e.message}`).catch(() => {}); }
+        }
+      } catch (e) { log(`  Facebook Reels: ${e.message}`); }
+    }
     try {
       const { hasThreads, postThreadsVideo, textoThreads } = await import("./lib/threads.mjs");
       if (await hasThreads()) {
         const [vurl] = await uploadPublic([file], `threads-${offerId}-${Date.now()}`, "video/mp4");
-        const tl = await postThreadsVideo(vurl, textoThreads(legenda, `${BRAND.site}/r/${offerId}`), log);
+        const tl = await postThreadsVideo(vurl, textoThreads(legenda, `${BRAND.site}/r/${offerId}?s=th`), log);
         if (hasTelegram()) await sendText(`🧵 Postado no Threads: ${tl}`).catch(() => {});
       }
     } catch (e) { log(`  Threads: ${e.message}`); }
@@ -403,7 +430,7 @@ async function main() {
         const regra = await regrasYouTube(sb, { offerId, temVideo: yt.temVideo && Boolean(yt.file) });
         if (!regra.ok) log(`  YouTube pulado: ${regra.motivo}`);
         else {
-          const { url: ytUrl } = await postShort(yt.file, textosYouTube(legenda, { link: `${VIT}/r/${offerId}`, titulo: yt.titulo }), log);
+          const { url: ytUrl } = await postShort(yt.file, textosYouTube(legenda, { link: `${VIT}/r/${offerId}?s=yt`, titulo: yt.titulo }), log);
           await registrarYouTube(sb, { offerId, url: ytUrl });
           if (hasTelegram()) await sendText(`▶️ Short no YouTube: ${ytUrl}`).catch(() => {});
         }

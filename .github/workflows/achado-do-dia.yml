@@ -56,6 +56,8 @@ jobs:
           META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
           META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
           META_IG_USER_ID: ${{ secrets.META_IG_USER_ID }}
+          META_IG_USER_ID_MODA: ${{ secrets.META_IG_USER_ID_MODA }}
+          META_IG_TOKEN_MODA: ${{ secrets.META_IG_TOKEN_MODA }}
           # instagram,facebook (vazio = não posta)
           POSTAR: ${{ vars.POSTAR }}
           # Ajustes opcionais em Settings > Secrets and variables > Actions > Variables

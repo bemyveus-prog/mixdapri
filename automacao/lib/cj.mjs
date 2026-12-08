@@ -77,9 +77,13 @@ export async function productBySku(sku) {
   return null;
 }
 
-// melhor vídeo grátis do produto: vertical primeiro, depois o mais visto/baixado, de 6 a 60 s
-export function bestFreeVideo(videos) {
-  const ok = videos.filter((v) => v.free && v.url && (v.duration === 0 || (v.duration >= 4 && v.duration <= 90)));
-  const score = (v) => (Number(v.h) > Number(v.w) ? 1e6 : 0) + v.plays + v.downloads * 3;
+// menor lado do vídeo em pixels (720 = HD, 1080 = Full HD); 0 se a CJ não informar
+export const ladoMenor = (v) => Math.min(Number(v.w) || 0, Number(v.h) || 0);
+
+// melhor vídeo grátis do produto: de 4 a 90 s, vertical primeiro, mais resolução, depois o mais visto/baixado.
+// minLado > 0 descarta o que for menor que isso (ex.: 720 = só HD ou melhor).
+export function bestFreeVideo(videos, { minLado = 0 } = {}) {
+  const ok = videos.filter((v) => v.free && v.url && (v.duration === 0 || (v.duration >= 4 && v.duration <= 90)) && (!minLado || ladoMenor(v) >= minLado));
+  const score = (v) => (Number(v.h) > Number(v.w) ? 1e7 : 0) + Math.min(ladoMenor(v), 2160) * 1e3 + v.plays + v.downloads * 3;
   return ok.sort((a, b) => score(b) - score(a))[0] || null;
 }

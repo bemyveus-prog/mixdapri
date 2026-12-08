@@ -15,12 +15,17 @@ export async function GET(req, { params }) {
     return Response.redirect(o?.link || home, 302);
   }
 
+  // origem do clique: ?s=tg (canal Telegram), zap, ig, th (Threads), yt, fb, eq (EU QUERO)… vai junto no campo ref
+  const src = (new URL(req.url).searchParams.get("s") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 12);
   const { data } = await db().from("offers").select("link,title,image_url").eq("id", id).maybeSingle();
   if (!data?.link) return Response.redirect(home, 302);
 
   // robôs de prévia (Threads/Mastodon, WhatsApp, Facebook…): recebem só a prévia (título + foto) e NÃO seguem para a Shopee.
   // Assim eles não viram "cliques" falsos no painel de afiliado da Shopee.
-  if (isBot(req)) {
+  // + clique vindo do Facebook/Instagram de fora do Brasil (EUA/Irlanda/Suécia = servidores da Meta, não gente)
+  const pais = (req.headers.get("x-vercel-ip-country") || "").toUpperCase();
+  const refMeta = /facebook\.com|fb\.com|instagram\.com|l\.threads/i.test(req.headers.get("referer") || "");
+  if (isBot(req) || (refMeta && pais && pais !== "BR")) {
     const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
     const t = esc(String(data.title || "Achadinho").slice(0, 90));
     const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${t}</title><meta property="og:title" content="${t}"><meta property="og:type" content="product">${data.image_url ? `<meta property="og:image" content="${esc(data.image_url)}">` : ""}<meta property="og:url" content="${esc(new URL(req.url).toString())}"><meta name="robots" content="noindex"></head><body><a href="${esc(new URL(req.url).toString())}">${t}</a></body></html>`;
@@ -32,7 +37,7 @@ export async function GET(req, { params }) {
   if (d.count) {
     await Promise.all([
       db().rpc("increment_clicks", { offer_id: Number(id) }).then(() => {}, () => {}),
-      db().from("click_events").insert({ offer_id: Number(id), ua: (req.headers.get("user-agent") || "").slice(0, 300), ref: (req.headers.get("referer") || "").slice(0, 200) }).then(() => {}, () => {}),
+      db().from("click_events").insert({ offer_id: Number(id), ua: (req.headers.get("user-agent") || "").slice(0, 300), ref: ((src ? `s:${src} ` : "") + (req.headers.get("referer") || "")).slice(0, 200) }).then(() => {}, () => {}),
     ]);
   }
   // Android dentro do Instagram/Facebook/Threads/TikTok: o navegador interno abre a Shopee na versão web, sem login,

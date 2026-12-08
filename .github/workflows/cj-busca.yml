@@ -1,0 +1,41 @@
+name: Buscar vídeo no CJ (foto)
+
+# Disparado pelo comando /cj do bot do Telegram (foto com a legenda /cj, ou /cj busca: palavras).
+on:
+  workflow_dispatch:
+    inputs:
+      chat:
+        description: "Chat do Telegram que pediu"
+        required: false
+        default: ""
+      file_id:
+        description: "file_id da foto no Telegram"
+        required: false
+        default: ""
+      termo:
+        description: "Busca em texto (opcional)"
+        required: false
+        default: ""
+
+jobs:
+  cj:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: automacao
+    env:
+      CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_MODEL_VISAO: ${{ vars.ANTHROPIC_MODEL_VISAO }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      CJ_CHAT: ${{ inputs.chat }}
+      CJ_FILE_ID: ${{ inputs.file_id }}
+      CJ_TERMO: ${{ inputs.termo }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node cj-busca.mjs

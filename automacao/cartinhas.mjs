@@ -2,6 +2,7 @@
 // Vídeo de divulgação do "Cartinhas de Natal" (Shopee Doações), com aprovação no Telegram.
 // Os nomes e assinaturas das crianças nas cartinhas foram desfocados nas imagens (pasta cartinhas/).
 import path from "path";
+import { tecladoSugerido } from "../lib/perfis.mjs";
 import { mkdir, writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
 import { createClient } from "@supabase/supabase-js";
@@ -56,7 +57,7 @@ async function main() {
         const [video_url] = await uploadPublic([file], `cartinhas-${Date.now()}`, "video/mp4");
         const { data, error } = await sb.from("reels_pendentes").insert({ video_url, caption: legenda }).select("id").single();
         if (error) throw new Error(error.message);
-        markup = { inline_keyboard: [[{ text: "📤 Postar no Instagram", callback_data: `pub:${data.id}` }], [{ text: "▶️ Postar no YouTube", callback_data: `yt:${data.id}` }], [{ text: "🗑️ Descartar", callback_data: `nopub:${data.id}` }]] };
+        markup = tecladoSugerido(data.id, "");
       } catch (e) { log(`  aprovação: ${e.message}`); }
     }
     await sendVideo(file, `🎄 Cartinhas de Natal (${seconds.toFixed(0)} s)\n\nLegenda:\n\n${legenda}`.slice(0, 1024), markup);

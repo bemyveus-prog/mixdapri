@@ -12,23 +12,56 @@ function modelo(p) {
   return `${g} ${p.price ? "Tá com um preço ótimo, aproveita enquanto dura." : "Corre pra ver."}`;
 }
 
-// Banco de ganchos (sempre partindo da dor/desejo que o produto resolve)
+// Biblioteca de ganchos do Jonas (15): prender a atenção nos primeiros segundos. Adaptar ao produto, nunca copiar literal.
 export const GANCHOS = [
-  { nome: "pergunta de dor", modelo: "Você também sofre com [a dor] todo santo dia?" },
-  { nome: "situação do dia a dia", modelo: "Sabe quando [situação chata que a pessoa vive]?" },
-  { nome: "erro comum", modelo: "Para de [hábito ruim que causa a dor], existe um jeito bem mais fácil." },
-  { nome: "segredo", modelo: "O truque que ninguém te conta pra [resultado desejado]." },
-  { nome: "imagine", modelo: "Imagina [a rotina sem a dor / o resultado desejado] sem esforço nenhum." },
-  { nome: "público-alvo", modelo: "Se você [perfil de quem tem a dor], precisa ver isso." },
-  { nome: "promessa direta", modelo: "Isso aqui acaba com [a dor] em segundos." },
-  { nome: "curiosidade", modelo: "Por que ninguém fala desse achado pra [uso/dor]?" },
-  { nome: "antes e depois", modelo: "Antes: [cena da dor]. Depois: [cena resolvida]." },
-  { nome: "desafio", modelo: "Duvido você ver isso e não querer um pra [lugar/uso]." },
-  { nome: "presente", modelo: "Achei o presente perfeito pra quem [perfil/dor]." },
-  { nome: "comparação de custo", modelo: "Pra que gastar com [solução cara] se existe isso?" },
-  { nome: "lista rápida", modelo: "Três motivos pra você querer isso na sua [casa/rotina]." },
-  { nome: "exagero leve", modelo: "Sua [cozinha/rotina/casa] nunca mais vai ser a mesma." },
+  { nome: "criatividade", modelo: "Tragam um prêmio para quem inventou isto aqui!" },
+  { nome: "surpresa", modelo: "Estou me sentindo até meio bobo, achava que precisava ser rico para ter um desses!" },
+  { nome: "estética", modelo: "Me diga se este produto não parece que saiu do Pinterest!" },
+  { nome: "arrependimento", modelo: "Comprei isto e me arrependi... de não ter comprado antes!" },
+  { nome: "curiosidade", modelo: "Não acredito que ainda não tem um desses!" },
+  { nome: "comparação", modelo: "Este barato é bom, mas este outro me surpreendeu!" },
+  { nome: "detalhe", modelo: "Deixe-me mostrar o detalhe mais interessante deste produto!" },
+  { nome: "surpresa com preço", modelo: "Eu não esperava isso de um produto tão barato!" },
+  { nome: "tendência", modelo: "Agora finalmente entendi o sucesso deste produto!" },
+  { nome: "desejo", modelo: "Consegui encontrar o produto que todo mundo está procurando!" },
+  { nome: "simplicidade", modelo: "Como uma coisa tão simples consegue resolver tantos problemas?" },
+  { nome: "alternativa", modelo: "Não compre este produto mais caro antes de conhecer este!" },
+  { nome: "quebra de expectativa", modelo: "Parece algo simples até você começar a usar!" },
+  { nome: "oportunidade", modelo: "Se já estava barato antes, olha o preço agora!" },
+  { nome: "transformação", modelo: "Olha a diferença quando eu uso este produto!" },
 ];
+// Biblioteca de formatos (15): como desenvolver o vídeo
+export const FORMATOS = [
+  { nome: "Antes e depois", como: "mostrar a situação anterior e a transformação" },
+  { nome: "Demonstração noturna", como: "mostrar como o produto funciona em condições reais" },
+  { nome: "Vale a pena?", como: "avaliar os pontos positivos e o custo-benefício" },
+  { nome: "Comparação", como: "comparar dois produtos, modelos ou preços" },
+  { nome: "Identificação", como: "apresentar um problema que o produto pode ajudar a resolver" },
+  { nome: "Três motivos", como: "apresentar três características ou vantagens" },
+  { nome: "O que ninguém conta", como: "revelar um detalhe importante antes da compra" },
+  { nome: "Erros comuns", como: "mostrar o que não fazer durante o uso ou instalação" },
+  { nome: "POV", como: "criar uma situação cotidiana em que o produto aparece" },
+  { nome: "Unboxing", como: "abrir a embalagem e apresentar o produto" },
+  { nome: "Teste real", como: "testar o funcionamento e mostrar o resultado" },
+  { nome: "Detalhes de perto", como: "mostrar acabamento, textura, componentes e características" },
+  { nome: "Comparação de opções", como: "comparar cores, tamanhos ou modelos disponíveis" },
+  { nome: "Ranking", como: "comparar e classificar diferentes modelos" },
+  { nome: "Experiência de uso", como: "mostrar como o produto está depois de determinado período de utilização" },
+];
+// Biblioteca de CTAs (10): como terminar convidando ao clique
+export const CTAS = [
+  { nome: "Valor percebido", como: "mostrar por que vale o preço" },
+  { nome: "Oferta", como: "destacar uma promoção real (só se houver dado real nas informações)" },
+  { nome: "Quebra de objeção", como: "responder à dúvida que impede a compra" },
+  { nome: "Demonstração", como: "reforçar o resultado que acabou de mostrar" },
+  { nome: "Detalhe irresistível", como: "destacar o diferencial mais interessante" },
+  { nome: "Identificação", como: "falar diretamente com quem precisa do produto" },
+  { nome: "Alternativa inteligente", como: "mostrar por que o produto pode facilitar a rotina" },
+  { nome: "Experiência pessoal", como: "contar o que mais gostou (sem dizer que comprou/usou)" },
+  { nome: "Conexão com o problema", como: "retomar o problema apresentado no início" },
+  { nome: "Convite natural", como: "convidar a pessoa a conferir o produto" },
+];
+const sorteia = (l) => l[Math.floor(Math.random() * l.length)];
 const FECHOS_ANTIGOS = [
   "convite curto para conferir o preço de hoje, sem mencionar valor",
   "frase de efeito curta e original sobre como a rotina fica melhor (crie uma frase nova, não use clichês)",
@@ -43,11 +76,11 @@ export const GATILHOS = ["Curiosidade", "FOMO", "Prova social", "Identificação
 // a última análise feita (para mostrar no Telegram junto do vídeo)
 export let ultimaAnalise = null;
 
-export async function gerarNarracao(p, { contexto = "", max = 300, generico = false, log = console.log } = {}) {
+export async function gerarNarracao(p, { contexto = "", max = 380, generico = false, tiktok = false, log = console.log } = {}) {
   const key = env("ANTHROPIC_API_KEY");
   if (!key) { log("  narração: modelo de texto (sem ANTHROPIC_API_KEY)"); return modelo(p); }
   // variedade: um estilo de abertura e um gatilho "sugerido" sorteados (a IA usa se combinar com o produto)
-  const gancho = GANCHOS[Math.floor(Math.random() * GANCHOS.length)];
+  const gancho = sorteia(GANCHOS), formato = sorteia(FORMATOS), cta = sorteia(CTAS);
   const sugerido = GATILHOS[Math.floor(Math.random() * GATILHOS.length)];
   const prompt = `Você é um estrategista profissional de marketing, copywriting, comportamento do consumidor e vendas online. Sua especialidade é transformar produtos comuns em ofertas desejáveis com psicologia de consumo, storytelling, persuasão ÉTICA e retenção de vídeos curtos.
 
@@ -61,11 +94,14 @@ Se fizer sentido para este produto, inclua "${sugerido}" (se não combinar, igno
 Por categoria: BELEZA E MODA → identificação, autoestima, desejo, linguagem sensorial, transformação realista. CASA E COZINHA → praticidade, demonstração, economia de tempo, solução de problema do dia a dia. ELETRÔNICOS → curiosidade, especificidade, demonstração, redução de risco. SAÚDE E BEM-ESTAR → informação responsável, confiança, características verificáveis, NUNCA prometa cura ou resultado médico. ACESSÓRIOS → identificação, estilo, praticidade, custo-benefício. INFANTIS → praticidade para os responsáveis, utilidade e segurança só se comprovada.
 PROIBIDO: inventar escassez, estoque acabando, avaliações, números de vendas, preços, resultados ou características que não estejam no nome/informações acima. FOMO, prova social, efeito manada e ancoragem só se houver dado real nas informações (se não houver, não use).
 
-3) HOOK (primeiros 3 segundos): interrompa a rolagem com um dos gatilhos escolhidos, começando direto pelo desejo, dor ou curiosidade. Inspiração de estilo (adapte, não copie): ${gancho.nome}, "${gancho.modelo}". Nunca comece com "Olá", "Hoje vim mostrar", "Você conhece esse produto?".
+3) HOOK (primeiros 3 segundos): interrompa a rolagem com um dos gatilhos escolhidos, começando direto pelo desejo, dor ou curiosidade. Gancho sorteado (adapte ao produto, não copie literal e não use se ficar forçado): ${gancho.nome}, "${gancho.modelo}". Nunca comece com "Olá", "Hoje vim mostrar", "Você conhece esse produto?".${tiktok ? "\nFORMATO TIKTOK SHOP: abra pelo PROBLEMA ou pelo RESULTADO que a pessoa vê (nunca pelo nome do produto), mostre o produto em uso, responda UMA objeção comum e termine pedindo para tocar no produto marcado no vídeo. Sem citar Shopee, Instagram, TikTok, link na bio, Telegram ou cupom." : ""}
 
-4) NARRAÇÃO (texto que a voz vai ler): ATENÇÃO (o hook) → IDENTIFICAÇÃO (situação em que a pessoa se reconhece) → DESEJO → DEMONSTRAÇÃO (características e benefícios reais, de forma visual) → CONFIANÇA (quebre a principal objeção sem prometer nada). Deve parecer uma recomendação espontânea de amiga, não propaganda. Cada frase precisa ajudar na decisão; sem repetir benefício; venda o benefício, não só descreva o objeto.
-A chamada final (ação) NÃO entra na narração: o vídeo já tem uma tela final com o convite. Então não fale de link, bio, cupom, seguir ou comentar${generico ? ", nem cite loja ou plataforma (Amazon, Shopee etc.)" : ""}.
-- No máximo ${max} caracteres (${max <= 160 ? "1 ou 2 frases curtas" : "vídeo de ~15 a 20 s"}), linguagem falada do Brasil, frases curtas, ritmo rápido.
+4) NARRAÇÃO (texto que a voz vai ler), no método Jonas: GANCHO (0 a 3 s) → DESENVOLVIMENTO (3 a 15 s: produto, detalhes, benefícios e demonstração) → DESEJO (15 a 20 s: a pessoa percebe o valor e se imagina com o produto na rotina) → CTA (últimos segundos).
+Formato de vídeo sorteado: "${formato.nome}" (${formato.como}); use se combinar com o produto, senão escolha o formato que melhor mostra este produto.
+CTA sorteado: "${cta.nome}" (${cta.como}); termine com um convite natural para conferir o produto${tiktok ? " tocando no produto marcado no vídeo" : " aqui embaixo"}. Sem pressão, sem urgência falsa.
+Deve parecer uma recomendação espontânea de uma pessoa, não propaganda tradicional. Cada frase precisa ajudar na decisão; sem repetir benefício; venda o benefício, não só descreva o objeto. Apresente só características reais do produto.
+Não fale de cupom, seguir ou comentar${generico || tiktok ? ", nem cite loja ou plataforma (Amazon, Shopee etc.)" : ""}.
+- No máximo ${max} caracteres (${max <= 160 ? "1 ou 2 frases curtas" : "vídeo de 20 a 25 s"}), linguagem falada do Brasil, frases curtas, ritmo rápido.
 - Não diga que você comprou ou usa o produto. Não fale de nota, avaliações, vendas nem preço exato.
 - Expressões proibidas (gastas): "para tudo", "olha isso", "cansada de", "cansado de", "cansou de", "aproveita enquanto", "garante o seu", "você não vai acreditar", "achadinho incrível", "como vivia sem", "vale cada centavo".
 - Sem emojis, hashtags, travessão, aspas ou indicações técnicas (nada de [pausa], cena, etc.).

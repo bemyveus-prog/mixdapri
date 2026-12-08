@@ -7,6 +7,10 @@ on:
       id:
         description: "Número do Reels pendente (tabela reels_pendentes)"
         required: true
+      perfis:
+        description: "Perfis de destino (moda,achadinhos,ofertas,magali); vazio = automático"
+        required: false
+        default: ""
       so_youtube:
         description: "true = posta só no YouTube"
         required: false
@@ -27,7 +31,34 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+      META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
+      META_PAGE_ID_2: ${{ secrets.META_PAGE_ID_2 }}
+      META_PAGE_TOKEN_2: ${{ secrets.META_PAGE_TOKEN_2 }}
+      META_PAGE_NOME_2: ${{ secrets.META_PAGE_NOME_2 }}
+      META_PAGE_ID_3: ${{ secrets.META_PAGE_ID_3 }}
+      META_PAGE_TOKEN_3: ${{ secrets.META_PAGE_TOKEN_3 }}
+      META_PAGE_NOME_3: ${{ secrets.META_PAGE_NOME_3 }}
+      META_PAGE_ID_4: ${{ secrets.META_PAGE_ID_4 }}
+      META_PAGE_TOKEN_4: ${{ secrets.META_PAGE_TOKEN_4 }}
+      META_PAGE_NOME_4: ${{ secrets.META_PAGE_NOME_4 }}
+      META_PAGE_ID_5: ${{ secrets.META_PAGE_ID_5 }}
+      META_PAGE_TOKEN_5: ${{ secrets.META_PAGE_TOKEN_5 }}
+      META_PAGE_NOME_5: ${{ secrets.META_PAGE_NOME_5 }}
+      META_PAGE_ID_6: ${{ secrets.META_PAGE_ID_6 }}
+      META_PAGE_TOKEN_6: ${{ secrets.META_PAGE_TOKEN_6 }}
+      META_PAGE_NOME_6: ${{ secrets.META_PAGE_NOME_6 }}
+      META_PAGE_ID_7: ${{ secrets.META_PAGE_ID_7 }}
+      META_PAGE_TOKEN_7: ${{ secrets.META_PAGE_TOKEN_7 }}
+      META_PAGE_NOME_7: ${{ secrets.META_PAGE_NOME_7 }}
+      META_PAGE_ID_8: ${{ secrets.META_PAGE_ID_8 }}
+      META_PAGE_TOKEN_8: ${{ secrets.META_PAGE_TOKEN_8 }}
+      META_PAGE_NOME_8: ${{ secrets.META_PAGE_NOME_8 }}
+      META_PAGES_JSON: ${{ secrets.META_PAGES_JSON }}
+      FB_REELS_RASCUNHO: ${{ vars.FB_REELS_RASCUNHO }}
+      REELS_PERFIS: ${{ inputs.perfis }}
       META_IG_USER_ID: ${{ secrets.META_IG_USER_ID }}
+      META_IG_USER_ID_MODA: ${{ secrets.META_IG_USER_ID_MODA }}
+      META_IG_TOKEN_MODA: ${{ secrets.META_IG_TOKEN_MODA }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
