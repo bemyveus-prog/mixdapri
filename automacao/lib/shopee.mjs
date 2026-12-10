@@ -47,10 +47,11 @@ async function gqlOnce(query) {
 let useExtra = true;
 
 // sortType 5 = maior comissão primeiro
-export async function searchOffers({ keyword = "", page = 1, limit = 50, sortType = 5, catId = null }) {
+export async function searchOffers({ keyword = "", page = 1, limit = 50, sortType = 5, catId = null, shopId = null }) {
   const args = [
     keyword ? `keyword: ${JSON.stringify(keyword)}` : null,
     catId ? `productCatId: ${Number(catId)}` : null,
+    shopId ? `shopId: ${Number(shopId)}` : null,
     `sortType: ${sortType}`,
     `page: ${page}`,
     `limit: ${limit}`,

@@ -1,0 +1,45 @@
+name: Novidades das lojas
+
+# Manda no Telegram os produtos que apareceram nas lojas seguidas (/seguir no bot) desde a última vez.
+on:
+  schedule:
+    - cron: "20 11 * * *"   # todo dia ~08:20 (Brasília)
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Só mostrar no log (não manda nem grava)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: lojas-novas
+  cancel-in-progress: false
+
+env:
+  MARCA: ${{ vars.MARCA }}
+
+jobs:
+  lojas:
+    if: github.event_name != 'schedule' || github.repository == 'bemyveus-prog/achadinhos' || vars.AGENDA == 'ligada'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: automacao
+    env:
+      SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
+      SHOPEE_APP_SECRET: ${{ secrets.SHOPEE_APP_SECRET }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      LOJAS_SEGUIDAS: ${{ vars.LOJAS_SEGUIDAS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automacao/package-lock.json
+      - run: npm ci
+      - run: node lojas-novas.mjs ${{ inputs.simular && '--simular' || '' }}

@@ -30,6 +30,7 @@ const AJUDA = `🤖 <b>Bot de ofertas</b>
 <b>/comissao</b> fone bluetooth → só pela maior comissão, mesmo com poucas vendas
 <b>/categoria</b> motos → os melhores da categoria
 <b>/loja</b> nome → lojas; cada uma tem o botão 🆕 Novidades (o que apareceu na loja desde a última vez)
+<b>/seguir</b> lovito → acompanha a loja todo dia (/seguidas · /desseguir · /novidades)
 <b>/novos</b> moda → produtos que apareceram na categoria desde a última vez (1ª vez: cria a base e mostra os promissores)
 <b>/reels</b> 105 SKU-da-CJ texto: sua narração → gera o Reels do produto #105 com o vídeo real da CJ (chega aqui em ~3 min). Sem SKU usa só a foto. Acrescente <i>postar</i> para já postar no Instagram.
 <b>/tiktok</b> 131 → vídeo para o <b>TikTok Shop</b>: abre com o problema/resultado e o final chama para o produto marcado (sem citar a Shopee). Você posta no app e marca o produto do TikTok Shop. Também vale como legenda de um vídeo ou álbum.
@@ -219,6 +220,7 @@ async function onText(msg) {
     return search(chat, { catId: cat[0], label: cat[1], modo: "b" });
   }
   if (cmd === "novos") return novos(chat, arg);
+  if (cmd === "seguir" || cmd === "seguidas" || cmd === "desseguir" || cmd === "novidades") return lojasSeguidas(chat, cmd, arg);
   if (cmd === "comissao" || cmd === "comissão") {
     if (!arg) return say(chat, "Ex.: /comissao organizador de geladeira");
     return search(chat, { keyword: arg, label: arg, modo: "c" });
@@ -237,6 +239,35 @@ async function novos(chat, arg) {
   const key = arg.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-");
   const cat = CATEGORIAS[key] || CATEGORIAS[CAT_ALIAS[key]];
   return novosCore(chat, { catId: cat ? cat[0] : null, keyword: cat ? "" : arg, label: cat ? cat[1] : arg, ref: ("novos_" + (cat ? `c${cat[0]}` : key)).slice(0, 60), again: `/novos ${arg}` });
+}
+
+// lojas acompanhadas todo dia pelo workflow lojas-novas.yml (bot_config "lojas_seguidas")
+async function lojasSeguidas(chat, cmd, arg) {
+  if (!hasDb()) return say(chat, "⚠️ Banco não configurado.");
+  const { data } = await db().from("bot_config").select("value").eq("key", "lojas_seguidas").maybeSingle();
+  let lojas = [];
+  try { lojas = JSON.parse(data?.value || "[]"); } catch {}
+  const salvar = () => db().from("bot_config").upsert({ key: "lojas_seguidas", value: JSON.stringify(lojas), updated_at: new Date().toISOString() });
+  const nomeDe = (l) => l.nomeLoja || l.nome;
+  const lista = () => (lojas.length ? lojas.map((l) => `• ${esc(nomeDe(l))}`).join("\n") : "(nenhuma ainda: vale a lista padrão LOJAS_SEGUIDAS)");
+  if (cmd === "seguidas") return say(chat, `🏬 <b>Lojas acompanhadas</b> (novidades todo dia de manhã):\n${lista()}\n\n/seguir nome · /desseguir nome · /novidades (roda agora)`);
+  if (cmd === "novidades") {
+    try { await dispatchWorkflow("lojas-novas.yml", {}); } catch (e) { return say(chat, `⚠️ Não consegui iniciar: ${esc(e.message)}`); }
+    return say(chat, "🔎 Buscando novidades das lojas seguidas… chega aqui em ~1 min.");
+  }
+  if (!arg) return say(chat, `Ex.: /${cmd} lovito\n\n${lista()}`);
+  const n = (x) => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+  if (cmd === "seguir") {
+    if (lojas.some((l) => n(l.nome) === n(arg) || n(nomeDe(l)) === n(arg))) return say(chat, `Já estou acompanhando ${esc(arg)}.`);
+    lojas.push({ nome: arg.trim() });
+    await salvar();
+    return say(chat, `✅ Vou acompanhar <b>${esc(arg)}</b>. O bot acha a loja na próxima busca (/novidades roda agora).\n\n${lista()}`);
+  }
+  const antes = lojas.length;
+  lojas = lojas.filter((l) => n(l.nome) !== n(arg) && n(nomeDe(l)) !== n(arg));
+  if (lojas.length === antes) return say(chat, `Não achei "${esc(arg)}" na lista.\n\n${lista()}`);
+  await salvar();
+  return say(chat, `🗑️ Parei de acompanhar ${esc(arg)}.\n\n${lista()}`);
 }
 
 // novidades de uma loja (botão "🆕 Novidades da loja")
