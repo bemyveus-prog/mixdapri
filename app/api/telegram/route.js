@@ -29,6 +29,7 @@ const AJUDA = `🤖 <b>Bot de ofertas</b>
 <b>/buscar</b> fone bluetooth → produtos de maior comissão (com vendas e nota boas)
 <b>/comissao</b> fone bluetooth → só pela maior comissão, mesmo com poucas vendas
 <b>/categoria</b> motos → os melhores da categoria
+<b>/loja</b> nome → lojas; cada uma tem o botão 🆕 Novidades (o que apareceu na loja desde a última vez)
 <b>/novos</b> moda → produtos que apareceram na categoria desde a última vez (1ª vez: cria a base e mostra os promissores)
 <b>/reels</b> 105 SKU-da-CJ texto: sua narração → gera o Reels do produto #105 com o vídeo real da CJ (chega aqui em ~3 min). Sem SKU usa só a foto. Acrescente <i>postar</i> para já postar no Instagram.
 <b>/tiktok</b> 131 → vídeo para o <b>TikTok Shop</b>: abre com o problema/resultado e o final chama para o produto marcado (sem citar a Shopee). Você posta no app e marca o produto do TikTok Shop. Também vale como legenda de um vídeo ou álbum.
@@ -235,14 +236,24 @@ async function novos(chat, arg) {
   await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
   const key = arg.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-");
   const cat = CATEGORIAS[key] || CATEGORIAS[CAT_ALIAS[key]];
-  const catId = cat ? cat[0] : null, keyword = cat ? "" : arg, label = cat ? cat[1] : arg;
-  const ref = ("novos_" + (catId ? `c${catId}` : key)).slice(0, 60);
+  return novosCore(chat, { catId: cat ? cat[0] : null, keyword: cat ? "" : arg, label: cat ? cat[1] : arg, ref: ("novos_" + (cat ? `c${cat[0]}` : key)).slice(0, 60), again: `/novos ${arg}` });
+}
 
+// novidades de uma loja (botão "🆕 Novidades da loja")
+async function novosLoja(chat, shopId) {
+  if (!hasDb()) return say(chat, "⚠️ Banco não configurado.");
+  let nome = "a loja";
+  try { const { nodes = [] } = await shopeeShops({ shopId, limit: 1 }); const sh = nodes.find((n) => String(n.shopId) === String(shopId)) || nodes[0]; if (sh?.shopName) nome = sh.shopName; } catch {}
+  return novosCore(chat, { shopId, label: nome, ref: `novos_s${shopId}`, again: "toque em 🆕 Novidades da loja" });
+}
+
+async function novosCore(chat, { catId = null, keyword = "", shopId = null, label, ref, again }) {
+  await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
   const found = new Map();
   let failed = 0;
   for (const [sortType, page] of [[2, 1], [2, 2], [2, 3], [1, 1], [1, 2]]) {
     try {
-      const { nodes = [] } = await shopeeSearch({ keyword, catId, sortType, page, limit: 50 });
+      const { nodes = [] } = await shopeeSearch({ keyword, catId, shopId, sortType, page, limit: 50 });
       for (const n of nodes) { const p = normalize(n); if (!found.has(p.itemId)) found.set(p.itemId, p); }
     } catch { failed++; }
   }
@@ -258,7 +269,7 @@ async function novos(chat, arg) {
   let lista, titulo;
   if (primeira) {
     lista = all.filter((p) => p.rating >= 4.7 && p.sales >= 5 && p.sales <= 300).sort((a, b) => b.commission - a.commission);
-    titulo = `🆕 <b>${esc(label)}</b>: base criada com ${all.length} produtos. Daqui pra frente mostro só o que aparecer de novo (rode /novos ${esc(arg)} outro dia).\nPor enquanto, os <b>promissores</b> (poucas vendas, nota alta):`;
+    titulo = `🆕 <b>${esc(label)}</b>: base criada com ${all.length} produtos. Daqui pra frente mostro só o que aparecer de novo (volte depois: ${esc(again)}).\nPor enquanto, os <b>promissores</b> (poucas vendas, nota alta):`;
   } else {
     lista = all.filter((p) => !jaVi.has(String(p.itemId)) && (!p.rating || p.rating >= 4)).sort((a, b) => b.commission - a.commission);
     titulo = lista.length ? `🆕 <b>${esc(label)}</b>: ${lista.length} produtos novos desde a última vez` : `🆕 <b>${esc(label)}</b>: nenhum produto novo desde a última vez (${all.length} conferidos).`;
@@ -289,7 +300,7 @@ async function novos(chat, arg) {
     try { await tg("sendPhoto", { chat_id: chat, photo: p.imageUrl, caption, parse_mode: "HTML", ...extra }); }
     catch { await say(chat, caption, extra); }
   }
-  if (lista.length > 6) await say(chat, `(+${lista.length - 6} novos ainda não mostrados: rode /novos ${esc(arg)} de novo para ver o resto)`);
+  if (lista.length > 6) await say(chat, `(+${lista.length - 6} novos ainda não mostrados: ${esc(again)} de novo para ver o resto)`);
 }
 
 // modo "b" = comissão + vendas/nota; "c" = só comissão
@@ -363,6 +374,10 @@ async function onButton(q) {
   if (data.startsWith("lp:")) { // produtos da loja
     await tg("answerCallbackQuery", { callback_query_id: q.id });
     return search(chat, { shopId: data.split(":")[1], label: "Produtos da loja", modo: "b" });
+  }
+  if (data.startsWith("nv:")) {
+    await tg("answerCallbackQuery", { callback_query_id: q.id, text: "Buscando novidades…" });
+    return novosLoja(chat, data.split(":")[1]);
   }
   if (data.startsWith("ls:")) return addShop(chat, q, data.split(":")[1]);
   if (data.startsWith("cjv:")) return cjUsar(chat, q, data.slice(4));
@@ -600,6 +615,8 @@ async function searchShops(chat, name) {
     ].filter(Boolean).join("\n");
     const extra = { reply_markup: { inline_keyboard: [[
       { text: "🛍️ Produtos da loja", callback_data: `lp:${sh.shopId}` },
+      { text: "🆕 Novidades da loja", callback_data: `nv:${sh.shopId}` },
+    ], [
       { text: "➕ Loja na vitrine", callback_data: `ls:${sh.shopId}` },
     ]] } };
     if (sh.imageUrl) {
@@ -636,7 +653,7 @@ async function addShop(chat, q, shopId) {
   if (error) return say(chat, `Erro ao gravar: ${esc(error.message)}`);
   if (q.message?.message_id) {
     await tg("editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id,
-      reply_markup: { inline_keyboard: [[{ text: "🛍️ Produtos da loja", callback_data: `lp:${shopId}` }, { text: `✅ Na vitrine #${row.id}`, callback_data: "noop" }]] } }).catch(() => {});
+      reply_markup: { inline_keyboard: [[{ text: "🛍️ Produtos da loja", callback_data: `lp:${shopId}` }, { text: "🆕 Novidades", callback_data: `nv:${shopId}` }], [{ text: `✅ Na vitrine #${row.id}`, callback_data: "noop" }]] } }).catch(() => {});
   }
   return say(chat, `✅ <b>${esc(sh.shopName)}</b> está na vitrine em "Cupons do momento" (#${row.id}, subId lojasite).\n🔗 ${link}`);
 }
