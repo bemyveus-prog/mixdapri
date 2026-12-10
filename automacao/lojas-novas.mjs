@@ -74,7 +74,20 @@ async function main() {
     log(`${l.nomeLoja || l.nome}: ${all.length} produtos, ${primeira ? "base criada" : novos.length + " novos"}`);
     if (simular) continue;
     await set(key, todos);
-    if (primeira) { resumo.push(`${esc(l.nomeLoja || l.nome)}: base criada (${all.length} produtos)`); continue; }
+    if (primeira) {
+      // 1ª vez: cria a base e já mostra 3 produtos promissores, para você ver como funciona
+      let prom = all.filter((p) => p.rating >= 4.7 && p.sales >= 5 && p.sales <= 300).sort((a, b) => b.commission - a.commission);
+      if (!prom.length) prom = [...all].sort((a, b) => b.sales - a.sales);
+      resumo.push(`${esc(l.nomeLoja || l.nome)}: base criada (${all.length} produtos)`);
+      await tg("sendMessage", { chat_id: CHAT, parse_mode: "HTML", text: `🏬 <b>${esc(l.nomeLoja || l.nome)}</b>: base criada com ${all.length} produtos. A partir da próxima vez mando só o que for novo. Por enquanto, 3 em destaque:` });
+      for (const p of prom.slice(0, 3)) {
+        const cap = [`<b>${esc(p.name).slice(0, 200)}</b>`, `💰 ${brl(p.price)}`, p.commission ? `💸 Comissão ${(p.commission * 100).toFixed(1).replace(".", ",")}%` : null, `⭐ ${p.rating || "sem nota"} · ${p.sales} vendas recentes`, `📷 ${p.productLink}`].filter(Boolean).join("\n");
+        const kb = { inline_keyboard: [[{ text: "➕ Colocar na vitrine", callback_data: `add:${p.shopId}:${p.itemId}` }]] };
+        try { await tg("sendPhoto", { chat_id: CHAT, photo: p.imageUrl, caption: cap, parse_mode: "HTML", reply_markup: kb }); }
+        catch { await tg("sendMessage", { chat_id: CHAT, text: cap, parse_mode: "HTML", reply_markup: kb }).catch(() => {}); }
+      }
+      continue;
+    }
     if (!novos.length) { resumo.push(`${esc(l.nomeLoja || l.nome)}: nada novo`); continue; }
     resumo.push(`${esc(l.nomeLoja || l.nome)}: ${novos.length} novos`);
     await tg("sendMessage", { chat_id: CHAT, parse_mode: "HTML", text: `🆕 <b>${esc(l.nomeLoja || l.nome)}</b>: ${novos.length} produtos novos desde a última vez${novos.length > mostrar.length ? ` (mostrando ${mostrar.length}; o resto vem amanhã)` : ""}` });
@@ -86,5 +99,7 @@ async function main() {
     }
   }
   log("Resumo:", resumo.join(" | "));
+  // rodada manual (/novidades) sem nada novo: avisa, para não parecer que travou
+  if (!simular && process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && resumo.length && resumo.every((r) => /nada novo|sem resposta/.test(r))) await tg("sendMessage", { chat_id: CHAT, parse_mode: "HTML", text: `🔎 Lojas conferidas: ${resumo.join(" · ")}` }).catch(() => {});
 }
 main().catch((e) => { console.error("ERRO:", e.message); process.exit(1); });

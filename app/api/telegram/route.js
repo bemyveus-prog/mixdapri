@@ -247,9 +247,11 @@ async function lojasSeguidas(chat, cmd, arg) {
   const { data } = await db().from("bot_config").select("value").eq("key", "lojas_seguidas").maybeSingle();
   let lojas = [];
   try { lojas = JSON.parse(data?.value || "[]"); } catch {}
+  // lista vazia = vale a padrão (mesma do workflow): grava antes de mexer, senão /seguir apagaria as padrão
+  if (!lojas.length) lojas = (process.env.LOJAS_SEGUIDAS || "Lovito,Magalu,WebContinental").split(",").map((x) => x.trim()).filter(Boolean).map((nome) => ({ nome }));
   const salvar = () => db().from("bot_config").upsert({ key: "lojas_seguidas", value: JSON.stringify(lojas), updated_at: new Date().toISOString() });
   const nomeDe = (l) => l.nomeLoja || l.nome;
-  const lista = () => (lojas.length ? lojas.map((l) => `• ${esc(nomeDe(l))}`).join("\n") : "(nenhuma ainda: vale a lista padrão LOJAS_SEGUIDAS)");
+  const lista = () => (lojas.length ? lojas.map((l) => `• ${esc(nomeDe(l))}`).join("\n") : "(nenhuma)");
   if (cmd === "seguidas") return say(chat, `🏬 <b>Lojas acompanhadas</b> (novidades todo dia de manhã):\n${lista()}\n\n/seguir nome · /desseguir nome · /novidades (roda agora)`);
   if (cmd === "novidades") {
     try { await dispatchWorkflow("lojas-novas.yml", {}); } catch (e) { return say(chat, `⚠️ Não consegui iniciar: ${esc(e.message)}`); }
