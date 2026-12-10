@@ -29,6 +29,7 @@ const AJUDA = `🤖 <b>Bot de ofertas</b>
 <b>/buscar</b> fone bluetooth → produtos de maior comissão (com vendas e nota boas)
 <b>/comissao</b> fone bluetooth → só pela maior comissão, mesmo com poucas vendas
 <b>/categoria</b> motos → os melhores da categoria
+<b>/novos</b> moda → produtos que apareceram na categoria desde a última vez (1ª vez: cria a base e mostra os promissores)
 <b>/reels</b> 105 SKU-da-CJ texto: sua narração → gera o Reels do produto #105 com o vídeo real da CJ (chega aqui em ~3 min). Sem SKU usa só a foto. Acrescente <i>postar</i> para já postar no Instagram.
 <b>/tiktok</b> 131 → vídeo para o <b>TikTok Shop</b>: abre com o problema/resultado e o final chama para o produto marcado (sem citar a Shopee). Você posta no app e marca o produto do TikTok Shop. Também vale como legenda de um vídeo ou álbum.
 <b>/tiktok produto: Escorredor de louça texto: sua narração</b> (com o vídeo ou as fotos) → para produto que só existe no TikTok Shop, sem item na vitrine.
@@ -216,6 +217,7 @@ async function onText(msg) {
     if (!cat) return search(chat, { keyword: arg, label: arg, modo: "b" });
     return search(chat, { catId: cat[0], label: cat[1], modo: "b" });
   }
+  if (cmd === "novos") return novos(chat, arg);
   if (cmd === "comissao" || cmd === "comissão") {
     if (!arg) return say(chat, "Ex.: /comissao organizador de geladeira");
     return search(chat, { keyword: arg, label: arg, modo: "c" });
@@ -223,6 +225,71 @@ async function onText(msg) {
   if (cmd && cmd !== "buscar") return say(chat, AJUDA);
   if (!arg) return say(chat, "Ex.: /buscar fone bluetooth");
   return search(chat, { keyword: arg, label: arg, modo: "b" });
+}
+
+// /novos: a API da Shopee não ordena por data, então comparamos com o que já vimos na categoria/busca.
+// Guarda os itemId em bot_config (novos_<ref>); o que aparece e não estava lá é "novo".
+async function novos(chat, arg) {
+  if (!arg) return say(chat, `Ex.: /novos moda  ·  /novos fone bluetooth\nCategorias: ${Object.keys(CATEGORIAS).join(", ")}\n\nA Shopee não informa a data de lançamento, então o bot guarda o que já viu e mostra só o que apareceu depois. Na 1ª vez cria a base e mostra os promissores (poucas vendas, nota alta).`);
+  if (!hasDb()) return say(chat, "⚠️ Banco não configurado.");
+  await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
+  const key = arg.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-");
+  const cat = CATEGORIAS[key] || CATEGORIAS[CAT_ALIAS[key]];
+  const catId = cat ? cat[0] : null, keyword = cat ? "" : arg, label = cat ? cat[1] : arg;
+  const ref = ("novos_" + (catId ? `c${catId}` : key)).slice(0, 60);
+
+  const found = new Map();
+  let failed = 0;
+  for (const [sortType, page] of [[2, 1], [2, 2], [2, 3], [1, 1], [1, 2]]) {
+    try {
+      const { nodes = [] } = await shopeeSearch({ keyword, catId, sortType, page, limit: 50 });
+      for (const n of nodes) { const p = normalize(n); if (!found.has(p.itemId)) found.set(p.itemId, p); }
+    } catch { failed++; }
+  }
+  const all = [...found.values()].filter((p) => p.imageUrl && p.price);
+  if (!all.length) return say(chat, failed ? "⚠️ A Shopee não respondeu agora. Tenta de novo em 1 minuto." : `Nada encontrado para "${esc(label)}".`);
+
+  const { data: row } = await db().from("bot_config").select("value").eq("key", ref).maybeSingle();
+  let vistos = [];
+  try { vistos = row?.value ? JSON.parse(row.value) : []; } catch {}
+  const jaVi = new Set(vistos.map(String));
+  const primeira = !row;
+
+  let lista, titulo;
+  if (primeira) {
+    lista = all.filter((p) => p.rating >= 4.7 && p.sales >= 5 && p.sales <= 300).sort((a, b) => b.commission - a.commission);
+    titulo = `🆕 <b>${esc(label)}</b>: base criada com ${all.length} produtos. Daqui pra frente mostro só o que aparecer de novo (rode /novos ${esc(arg)} outro dia).\nPor enquanto, os <b>promissores</b> (poucas vendas, nota alta):`;
+  } else {
+    lista = all.filter((p) => !jaVi.has(String(p.itemId)) && (!p.rating || p.rating >= 4)).sort((a, b) => b.commission - a.commission);
+    titulo = lista.length ? `🆕 <b>${esc(label)}</b>: ${lista.length} produtos novos desde a última vez` : `🆕 <b>${esc(label)}</b>: nenhum produto novo desde a última vez (${all.length} conferidos).`;
+  }
+  // guarda tudo o que viu agora (limite para não crescer sem fim)
+  // (na rodada normal, os novos que não couberam nos 6 mostrados continuam "não vistos" para a próxima)
+  const naoMostrados = new Set(primeira ? [] : lista.slice(6).map((p) => String(p.itemId)));
+  const todos = [...new Set([...vistos.map(String), ...all.map((p) => String(p.itemId)).filter((id) => !naoMostrados.has(id))])].slice(-2500);
+  await db().from("bot_config").upsert({ key: ref, value: JSON.stringify(todos), updated_at: new Date().toISOString() });
+
+  await say(chat, titulo);
+  if (!lista.length) return;
+  const inShop = new Set();
+  const { data } = await db().from("offers").select("description").like("description", "bot:%");
+  for (const o of data || []) inShop.add(o.description.slice(4));
+  for (const p of lista.slice(0, 6)) {
+    const caption = [
+      `<b>${esc(p.name).slice(0, 200)}</b>`,
+      `💰 ${brl(p.price)}`,
+      commissionLine(p),
+      `⭐ ${p.rating || "sem nota"} · ${p.sales} vendas recentes`,
+      `📷 ${p.productLink}`,
+    ].join("\n");
+    const btn = inShop.has(p.itemId)
+      ? [{ text: "✅ Já está na vitrine", callback_data: "noop" }]
+      : [{ text: "➕ Colocar na vitrine", callback_data: `add:${p.shopId}:${p.itemId}` }];
+    const extra = { reply_markup: { inline_keyboard: [btn] } };
+    try { await tg("sendPhoto", { chat_id: chat, photo: p.imageUrl, caption, parse_mode: "HTML", ...extra }); }
+    catch { await say(chat, caption, extra); }
+  }
+  if (lista.length > 6) await say(chat, `(+${lista.length - 6} novos ainda não mostrados: rode /novos ${esc(arg)} de novo para ver o resto)`);
 }
 
 // modo "b" = comissão + vendas/nota; "c" = só comissão
