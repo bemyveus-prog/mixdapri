@@ -12,6 +12,7 @@ import { tecladoSugerido } from "../lib/perfis.mjs";
 import { BRAND } from "../lib/brand.mjs";
 import { hasTelegram, sendText, sendVideo } from "./lib/telegram.mjs";
 import { uploadPublic } from "./lib/social.mjs";
+import { limitesDaFala } from "./lib/silencio.mjs";
 
 const run = promisify(execFile);
 const log = (...m) => console.log(new Date().toLocaleTimeString("pt-BR"), ...m);
@@ -31,11 +32,19 @@ async function temAudio(f) {
 // mesmo formato para todos os clipes: 1080x1920, 30 fps, AAC estéreo 44,1 kHz (assim emenda sem recodificar)
 async function normaliza(src, dst) {
   const audio = await temAudio(src);
+  // corta o silêncio do começo e do fim (a próxima parte entra logo depois da última fala)
+  let corte = null;
+  if (audio && env("MULTI_CORTAR_SILENCIO", "sim") !== "nao") {
+    const l = await limitesDaFala(src, { db: Number(env("MULTI_SIL_DB", "-35")), folgaFim: Number(env("MULTI_FOLGA_FIM", "0.3")) });
+    if (l.dur - (l.fim - l.ini) > 0.15) { corte = l; log(`  ${path.basename(src)}: ${l.dur.toFixed(1)} s → ${(l.fim - l.ini).toFixed(1)} s (cortei ${(l.dur - (l.fim - l.ini)).toFixed(1)} s de silêncio)`); }
+  }
   const vf = "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p";
   const args = ["-i", src];
   if (!audio) args.push("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo");
   args.push("-vf", vf, "-map", "0:v:0", "-map", audio ? "0:a:0" : "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k", "-shortest", "-movflags", "+faststart", dst);
+    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k", "-shortest");
+  if (corte) args.push("-ss", corte.ini.toFixed(3), "-t", (corte.fim - corte.ini).toFixed(3));
+  args.push("-movflags", "+faststart", dst);
   await ffmpeg(args);
 }
 
