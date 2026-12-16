@@ -1,0 +1,48 @@
+name: Multiplicador de vídeos
+
+# Disparado pelo bot (/multi pronto): junta os clipes gravados (ganchos, desenvolvimentos, CTAs) em combinações.
+on:
+  workflow_dispatch:
+    inputs:
+      oferta:
+        description: "Número do produto na vitrine"
+        required: true
+      qtd:
+        description: "Quantos vídeos gerar"
+        default: "6"
+      clips:
+        description: "JSON {rótulo: caminho no Storage reels-videos}"
+        required: true
+
+env:
+  MARCA: ${{ vars.MARCA }}
+  EU_QUERO: ${{ vars.EU_QUERO }}
+
+jobs:
+  multi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: automacao
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      MULTI_OFERTA: ${{ inputs.oferta }}
+      MULTI_QTD: ${{ inputs.qtd }}
+      MULTI_CLIPS: ${{ inputs.clips }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automacao/package-lock.json
+      - run: npm ci
+      - name: Garantir FFmpeg
+        run: |
+          command -v ffmpeg >/dev/null || bash "$GITHUB_WORKSPACE/.github/prepara-render.sh"
+          echo "$HOME/ffmpeg-bin" >> "$GITHUB_PATH"
+      - run: node multi.mjs

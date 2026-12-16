@@ -30,6 +30,7 @@ const AJUDA = `🤖 <b>Bot de ofertas</b>
 <b>/comissao</b> fone bluetooth → só pela maior comissão, mesmo com poucas vendas
 <b>/categoria</b> motos → os melhores da categoria
 <b>/loja</b> nome → lojas; cada uma tem o botão 🆕 Novidades (o que apareceu na loja desde a última vez)
+<b>/multi</b> 105 → multiplica seus clipes gravados (ganchos g1-g3, desenvolvimentos d1-d3, CTAs c1-c3) em vários vídeos do mesmo produto
 <b>/seguir</b> lovito → acompanha a loja todo dia (/seguidas · /desseguir · /novidades)
 <b>/novos</b> moda → produtos que apareceram na categoria desde a última vez (1ª vez: cria a base e mostra os promissores)
 <b>/reels</b> 105 SKU-da-CJ texto: sua narração → gera o Reels do produto #105 com o vídeo real da CJ (chega aqui em ~3 min). Sem SKU usa só a foto. Acrescente <i>postar</i> para já postar no Instagram.
@@ -219,6 +220,7 @@ async function onText(msg) {
     if (!cat) return search(chat, { keyword: arg, label: arg, modo: "b" });
     return search(chat, { catId: cat[0], label: cat[1], modo: "b" });
   }
+  if (cmd === "multi") return multiCmd(chat, arg);
   if (cmd === "novos") return novos(chat, arg);
   if (cmd === "seguir" || cmd === "seguidas" || cmd === "desseguir" || cmd === "novidades") return lojasSeguidas(chat, cmd, arg);
   if (cmd === "comissao" || cmd === "comissão") {
@@ -239,6 +241,68 @@ async function novos(chat, arg) {
   const key = arg.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-");
   const cat = CATEGORIAS[key] || CATEGORIAS[CAT_ALIAS[key]];
   return novosCore(chat, { catId: cat ? cat[0] : null, keyword: cat ? "" : arg, label: cat ? cat[1] : arg, ref: ("novos_" + (cat ? `c${cat[0]}` : key)).slice(0, 60), again: `/novos ${arg}` });
+}
+
+// ---------- multiplicador de vídeos (/multi) ----------
+// Você grava ganchos (g1, g2…), desenvolvimentos (d1…) e CTAs (c1…) e manda cada vídeo com o rótulo na legenda.
+// O workflow multi-videos.yml emenda combinações diferentes e manda cada vídeo pronto aqui.
+const MULTI_LABEL = /^\/?(g|gancho|d|dev|desenvolvimento|c|cta)\s*(\d{1,2})$/i;
+const multiKey = (chat) => `multi_${chat}`;
+const multiRotulo = (cap) => { const m = cap.match(MULTI_LABEL); return m[1].toLowerCase()[0] + Number(m[2]); }; // g1, d2, c3
+async function multiSessao(chat) {
+  const { data } = await db().from("bot_config").select("value").eq("key", multiKey(chat)).maybeSingle();
+  try { return data?.value ? JSON.parse(data.value) : null; } catch { return null; }
+}
+const multiSalvar = (chat, s) => db().from("bot_config").upsert({ key: multiKey(chat), value: JSON.stringify(s), updated_at: new Date().toISOString() });
+const multiStatus = (s) => {
+  const por = (t) => Object.keys(s.clips).filter((k) => k[0] === t).sort().join(", ") || "nenhum";
+  return `🪄 Produto #${s.oferta} · gerar ${s.qtd} vídeos\n🎣 ganchos: ${por("g")}\n🧩 desenvolvimentos: ${por("d")}\n📣 CTAs: ${por("c")}`;
+};
+
+async function multiCmd(chat, arg) {
+  if (!hasDb()) return say(chat, "⚠️ Banco não configurado.");
+  const a = (arg || "").trim().toLowerCase();
+  if (a === "cancelar" || a === "limpar") { await db().from("bot_config").delete().eq("key", multiKey(chat)); return say(chat, "🗑️ Multiplicador limpo."); }
+  if (a === "pronto" || a === "gerar" || /^pronto\s+\d+$/.test(a)) {
+    const s = await multiSessao(chat);
+    if (!s) return say(chat, "Comece com /multi NÚMERO-DO-PRODUTO. Ex.: /multi 105");
+    const qtdPedida = (a.match(/\d+/) || [])[0];
+    if (qtdPedida) s.qtd = Number(qtdPedida);
+    const t = (x) => Object.keys(s.clips).filter((k) => k[0] === x).length;
+    if (!t("g") || !t("d") || !t("c")) return say(chat, `Faltam clipes. Preciso de pelo menos 1 de cada.\n\n${multiStatus(s)}`);
+    const possiveis = t("g") * t("d") * t("c");
+    s.qtd = Math.min(s.qtd, possiveis);
+    try { await dispatchWorkflow("multi-videos.yml", { oferta: String(s.oferta), qtd: String(s.qtd), clips: JSON.stringify(s.clips) }); }
+    catch (e) { return say(chat, `⚠️ Não consegui iniciar: ${esc(e.message)}`); }
+    return say(chat, `🎬 Montando <b>${s.qtd}</b> vídeos (de ${possiveis} combinações possíveis) do produto #${s.oferta}. Chegam aqui em sequência, em alguns minutos.\n\nQuando terminar, /multi limpar para começar outro.`);
+  }
+  const m = a.match(/^#?(\d+)(?:\s+(\d+))?$/);
+  if (!m) return say(chat, `🪄 <b>Multiplicador de vídeos</b>\n\n1) <b>/multi 105</b> (número do produto na vitrine; opcional: quantos vídeos, ex.: /multi 105 6)\n2) Mande cada vídeo que você gravou com o rótulo na legenda: <b>g1 g2 g3</b> (ganchos), <b>d1 d2 d3</b> (desenvolvimentos), <b>c1 c2 c3</b> (CTAs). Até 20 MB cada.\n3) <b>/multi pronto</b> → o bot sorteia as combinações (sem repetir) e manda os vídeos.\n\n/multi limpar cancela.`);
+  const s = { oferta: Number(m[1]), qtd: Number(m[2] || 6), clips: {}, at: Date.now() };
+  const { data: of } = await db().from("offers").select("id,title").eq("id", s.oferta).maybeSingle();
+  if (!of) return say(chat, `Não achei o produto #${s.oferta} na vitrine.`);
+  await multiSalvar(chat, s);
+  return say(chat, `✅ Produto #${s.oferta} (${esc((of.title || "").slice(0, 60))}). Agora mande os vídeos com a legenda <b>g1</b>, <b>g2</b>, <b>g3</b>, <b>d1</b>… <b>c3</b>.\nQuando terminar: <b>/multi pronto</b>`);
+}
+
+async function multiGuardar(chat, msg, cap) {
+  if (!hasDb()) return say(chat, "⚠️ Banco não configurado.");
+  const s = await multiSessao(chat);
+  if (!s) return say(chat, "Antes de mandar os clipes, diga o produto: /multi NÚMERO (ex.: /multi 105).");
+  const v = msg.video || msg.document;
+  if ((v.file_size || 0) > 20 * 1024 * 1024) return say(chat, "Esse vídeo passa de 20 MB (limite do Telegram para o bot baixar). Mande uma versão menor (ex.: 720p).");
+  const rot = multiRotulo(cap);
+  try {
+    const f = await tg("getFile", { file_id: v.file_id });
+    const res = await fetch(`https://api.telegram.org/file/bot${process.env.TELEGRAM_BOT_TOKEN.trim()}/${f.file_path}`, { cache: "no-store" });
+    const ext = (f.file_path.split(".").pop() || "mp4").toLowerCase();
+    const name = `multi/${chat}/${s.oferta}/${rot}-${Date.now()}.${["mp4", "mov", "webm", "m4v"].includes(ext) ? ext : "mp4"}`;
+    const { error } = await db().storage.from("reels-videos").upload(name, Buffer.from(await res.arrayBuffer()), { contentType: ext === "mov" ? "video/quicktime" : "video/mp4", upsert: true });
+    if (error) throw new Error(error.message);
+    s.clips[rot] = name;
+  } catch (e) { return say(chat, `⚠️ Erro ao guardar ${rot}: ${esc(e.message)}`); }
+  await multiSalvar(chat, s);
+  return say(chat, `✅ <b>${rot}</b> guardado.\n${multiStatus(s)}\n\nQuando terminar: /multi pronto`);
 }
 
 // lojas acompanhadas todo dia pelo workflow lojas-novas.yml (bot_config "lojas_seguidas")
@@ -896,6 +960,7 @@ async function onVideo(msg) {
   const chat = msg.chat.id;
   if (!isAllowed(chat)) return say(chat, `Este bot é privado. Seu chat: <code>${chat}</code>`);
   const cap = (msg.caption || "").trim();
+  if (MULTI_LABEL.test(cap)) return multiGuardar(chat, msg, cap);
   const shopeeUrl = (cap.match(/https?:\/\/(?:s\.shopee\.com\.br|(?:[a-z]{2,3}\.)?shope\.ee|(?:[a-z]{2,3}\.)?shp\.ee|(?:www\.)?shopee\.com\.br)\/[^\s)>\]]+/i) || [])[0];
   // /roteiro na legenda do vídeo: transcreve a fala e a IA reescreve com as nossas palavras
   if (/^\/?traduzir\b/i.test(cap)) {
