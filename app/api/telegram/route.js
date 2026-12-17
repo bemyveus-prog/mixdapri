@@ -30,6 +30,7 @@ const AJUDA = `🤖 <b>Bot de ofertas</b>
 <b>/comissao</b> fone bluetooth → só pela maior comissão, mesmo com poucas vendas
 <b>/categoria</b> motos → os melhores da categoria
 <b>/loja</b> nome → lojas; cada uma tem o botão 🆕 Novidades (o que apareceu na loja desde a última vez)
+<b>/ids</b> 10 vestido de festa → busca, põe os melhores na vitrine e devolve só a lista de IDs (para carrosséis)
 <b>/multi</b> 105 → multiplica seus clipes gravados (ganchos g1-g3, desenvolvimentos d1-d3, CTAs c1-c3) em vários vídeos do mesmo produto
 <b>/seguir</b> lovito → acompanha a loja todo dia (/seguidas · /desseguir · /novidades)
 <b>/novos</b> moda → produtos que apareceram na categoria desde a última vez (1ª vez: cria a base e mostra os promissores)
@@ -221,6 +222,7 @@ async function onText(msg) {
     return search(chat, { catId: cat[0], label: cat[1], modo: "b" });
   }
   if (cmd === "multi") return multiCmd(chat, arg);
+  if (cmd === "ids" || cmd === "id") return idsBusca(chat, arg);
   if (cmd === "novos") return novos(chat, arg);
   if (cmd === "seguir" || cmd === "seguidas" || cmd === "desseguir" || cmd === "novidades") return lojasSeguidas(chat, cmd, arg);
   if (cmd === "comissao" || cmd === "comissão") {
@@ -241,6 +243,61 @@ async function novos(chat, arg) {
   const key = arg.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "-");
   const cat = CATEGORIAS[key] || CATEGORIAS[CAT_ALIAS[key]];
   return novosCore(chat, { catId: cat ? cat[0] : null, keyword: cat ? "" : arg, label: cat ? cat[1] : arg, ref: ("novos_" + (cat ? `c${cat[0]}` : key)).slice(0, 60), again: `/novos ${arg}` });
+}
+
+// /ids 10 vestido de festa → busca, coloca os melhores na vitrine e devolve só a relação de IDs (para os carrosséis)
+async function idsBusca(chat, arg) {
+  if (!arg) return say(chat, "Ex.: <b>/ids 10 vestido de festa</b>\nBusca os melhores produtos, coloca na vitrine e devolve a lista de IDs (para o carrossel). Sem número, traz 10 (máximo 20).");
+  if (!hasDb()) return say(chat, "Supabase não configurado na Vercel.");
+  await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
+  let qtd = 10;
+  const mNum = arg.match(/(?:^|\s)(\d{1,2})(?=\s|$)/);
+  if (mNum) { qtd = Math.min(20, Math.max(1, Number(mNum[1]))); }
+  const keyword = arg.replace(/(?:^|\s)\d{1,2}(?=\s|$)/, " ").replace(/\s+/g, " ").trim();
+  if (!keyword) return say(chat, "Diga o que buscar. Ex.: /ids 10 vestido de festa");
+
+  const seen = new Map();
+  let failed = 0;
+  for (const sortType of [5, 2]) for (const page of [1, 2]) {
+    try {
+      const { nodes = [] } = await shopeeSearch({ keyword, sortType, page, limit: 50 });
+      for (const n of nodes) { const p = normalize(n); if (!seen.has(p.itemId)) seen.set(p.itemId, p); }
+    } catch { failed++; }
+  }
+  let list = [...seen.values()].filter((p) => p.imageUrl && p.price);
+  const bons = list.filter((p) => p.rating >= MIN_NOTA && p.sales >= MIN_VENDAS);
+  list = (bons.length >= qtd ? bons : list.filter((p) => !p.rating || p.rating >= 4)).sort((a, b) => score(b) - score(a));
+  if (!list.length) return say(chat, failed && !seen.size ? "⚠️ A Shopee não respondeu agora. Tenta de novo em 1 minuto." : `Nada encontrado para "${esc(keyword)}".`);
+
+  // o que já está na vitrine reaproveita o ID
+  const escolhidos = list.slice(0, qtd);
+  const { data: jaTem } = await db().from("offers").select("id,description").in("description", escolhidos.map((p) => `bot:${p.itemId}`));
+  const idDe = new Map((jaTem || []).map((o) => [o.description, o.id]));
+  const dias = Number(process.env.DIAS_NA_VITRINE || 15);
+  const novos = escolhidos.filter((p) => !idDe.has(`bot:${p.itemId}`));
+  for (let i = 0; i < novos.length; i += 5) {
+    await Promise.all(novos.slice(i, i + 5).map(async (p) => {
+      let link = p.offerLink;
+      try { link = (await shopeeShortLinkSub(p.productLink || p.offerLink, SUB_ID)) || link; } catch { /* usa o link da API */ }
+      const { data: row } = await db().from("offers").insert({
+        kind: "produto", title: p.name.slice(0, 120), description: `bot:${p.itemId}`, image_url: p.imageUrl, price: p.price || null,
+        original_price: p.originalPrice, link, platform: "shopee", active: true,
+        expires_at: dias > 0 ? new Date(Date.now() + dias * 86400000).toISOString() : null,
+      }).select("id").single();
+      if (row) idDe.set(`bot:${p.itemId}`, row.id);
+    }));
+  }
+  const linhas = escolhidos.map((p) => ({ id: idDe.get(`bot:${p.itemId}`), p })).filter((x) => x.id);
+  if (!linhas.length) return say(chat, "⚠️ Não consegui gravar os produtos na vitrine. Tenta de novo.");
+  const txt = [
+    `🔢 <b>${esc(keyword)}</b>: ${linhas.length} produtos na vitrine`,
+    "",
+    ...linhas.map(({ id, p }) => `<b>#${id}</b> · ${esc(p.name).slice(0, 55)} · ${brl(p.price)}${p.sales ? ` · ${p.sales} vendas` : ""}`),
+    "",
+    `📋 IDs: <code>${linhas.map((x) => x.id).join(", ")}</code>`,
+    novos.length ? `(${novos.length} novos entraram na vitrine por ${dias} dias; os outros já estavam lá)` : "(todos já estavam na vitrine)",
+  ].join("\n");
+  return say(chat, txt);
 }
 
 // ---------- multiplicador de vídeos (/multi) ----------
