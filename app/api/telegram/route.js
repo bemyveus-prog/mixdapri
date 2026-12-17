@@ -247,13 +247,26 @@ async function novos(chat, arg) {
 
 // /ids 10 vestido de festa → busca, coloca os melhores na vitrine e devolve só a relação de IDs (para os carrosséis)
 async function idsBusca(chat, arg) {
-  if (!arg) return say(chat, "Ex.: <b>/ids 10 vestido de festa</b>\nBusca os melhores produtos, coloca na vitrine e devolve a lista de IDs (para o carrossel). Sem número, traz 10 (máximo 20).");
+  if (!arg) return say(chat, "Ex.: <b>/ids 10 vestido de festa</b> · <b>/ids 10 vestido de festa até 120</b> · <b>/ids 8 bolsa de 50 a 100</b>\nBusca os melhores produtos, coloca na vitrine e devolve a lista de IDs (para o carrossel). Sem número, traz 10 (máximo 20).");
   if (!hasDb()) return say(chat, "Supabase não configurado na Vercel.");
   await tg("sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
+  // faixa de preço: "até 120", "de 50 até 120", "acima de 50", "a partir de 50" (R$ opcional)
+  let precoMin = null, precoMax = null, resto = arg;
+  const num = "r?\\$?\\s*(\\d+(?:[.,]\\d+)?)";
+  const toN = (x) => Number(String(x).replace(",", "."));
+  const mMin = resto.match(new RegExp(`\\b(?:a partir de|acima de|mais de|min|mín)\\s+${num}`, "i"));
+  if (mMin) { precoMin = toN(mMin[1]); resto = resto.replace(mMin[0], " "); }
+  const mMax = resto.match(new RegExp(`\\b(?:até|ate|max|máx|menos de|abaixo de)\\s+${num}`, "i"));
+  if (mMax) { precoMax = toN(mMax[1]); resto = resto.replace(mMax[0], " "); }
+  if (precoMin == null && precoMax == null) {
+    const mFaixa = resto.match(new RegExp(`\\bde\\s+${num}\\s+(?:a|até|ate)\\s+${num}`, "i"));
+    if (mFaixa) { precoMin = toN(mFaixa[1]); precoMax = toN(mFaixa[2]); resto = resto.replace(mFaixa[0], " "); }
+  }
   let qtd = 10;
-  const mNum = arg.match(/(?:^|\s)(\d{1,2})(?=\s|$)/);
+  const mNum = resto.match(/(?:^|\s)(\d{1,2})(?=\s|$)/);
   if (mNum) { qtd = Math.min(20, Math.max(1, Number(mNum[1]))); }
-  const keyword = arg.replace(/(?:^|\s)\d{1,2}(?=\s|$)/, " ").replace(/\s+/g, " ").trim();
+  const keyword = resto.replace(/(?:^|\s)\d{1,2}(?=\s|$)/, " ").replace(/\s+/g, " ").trim();
+  const faixaTxt = precoMin != null && precoMax != null ? ` · ${brl(precoMin)} a ${brl(precoMax)}` : precoMax != null ? ` · até ${brl(precoMax)}` : precoMin != null ? ` · a partir de ${brl(precoMin)}` : "";
   if (!keyword) return say(chat, "Diga o que buscar. Ex.: /ids 10 vestido de festa");
 
   const seen = new Map();
@@ -264,10 +277,10 @@ async function idsBusca(chat, arg) {
       for (const n of nodes) { const p = normalize(n); if (!seen.has(p.itemId)) seen.set(p.itemId, p); }
     } catch { failed++; }
   }
-  let list = [...seen.values()].filter((p) => p.imageUrl && p.price);
+  let list = [...seen.values()].filter((p) => p.imageUrl && p.price && (precoMin == null || p.price >= precoMin) && (precoMax == null || p.price <= precoMax));
   const bons = list.filter((p) => p.rating >= MIN_NOTA && p.sales >= MIN_VENDAS);
   list = (bons.length >= qtd ? bons : list.filter((p) => !p.rating || p.rating >= 4)).sort((a, b) => score(b) - score(a));
-  if (!list.length) return say(chat, failed && !seen.size ? "⚠️ A Shopee não respondeu agora. Tenta de novo em 1 minuto." : `Nada encontrado para "${esc(keyword)}".`);
+  if (!list.length) return say(chat, failed && !seen.size ? "⚠️ A Shopee não respondeu agora. Tenta de novo em 1 minuto." : `Nada encontrado para "${esc(keyword)}"${faixaTxt}.`);
 
   // o que já está na vitrine reaproveita o ID
   const escolhidos = list.slice(0, qtd);
@@ -290,7 +303,7 @@ async function idsBusca(chat, arg) {
   const linhas = escolhidos.map((p) => ({ id: idDe.get(`bot:${p.itemId}`), p })).filter((x) => x.id);
   if (!linhas.length) return say(chat, "⚠️ Não consegui gravar os produtos na vitrine. Tenta de novo.");
   const txt = [
-    `🔢 <b>${esc(keyword)}</b>: ${linhas.length} produtos na vitrine`,
+    `🔢 <b>${esc(keyword)}</b>${faixaTxt}: ${linhas.length} produtos na vitrine${linhas.length < qtd ? ` (só achei ${linhas.length} nessa faixa)` : ""}`,
     "",
     ...linhas.map(({ id, p }) => `<b>#${id}</b> · ${esc(p.name).slice(0, 55)} · ${brl(p.price)}${p.sales ? ` · ${p.sales} vendas` : ""}`),
     "",
