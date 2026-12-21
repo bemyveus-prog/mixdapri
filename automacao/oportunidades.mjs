@@ -115,6 +115,6 @@ async function main() {
     await tg(txt);
     await sleep(300);
   }
-  await tg("ℹ️ A API da Shopee não informa quantos vídeos cada produto tem: confira pelo link 🎬 de cada um. Pesos e lista padrão ficam em automacao/oportunidades.config.mjs");
+  await tg("ℹ️ Confira cada produto antes de gravar: a API da Shopee não informa vídeos nem afiliados, e às vezes mostra menos vendas do que a página do produto. Use o link 🎬 e olhe vendas e afiliados na página. Pesos e lista padrão ficam em automacao/oportunidades.config.mjs");
 }
 main().catch(async (e) => { console.error("ERRO:", e.message); await tg(`⚠️ Oportunidades: ${esc(e.message)}`).catch(() => {}); process.exit(1); });

@@ -16,7 +16,8 @@ const jaccard = (a, b) => {
 
 // ads: [{itemId, name, price, sales, rating, rate, shopName, offerLink, productLink}]
 export function agrupa(ads) {
-  const validos = ads.filter((a) => a.price > 0 && (!a.rating || a.rating >= MIN_NOTA));
+  // anúncio com 0 vendas na API não prova nada (a API chega a mostrar 0 em produto que tem centenas de vendas na página): fica de fora
+  const validos = ads.filter((a) => a.price > 0 && a.sales > 0 && (!a.rating || a.rating >= MIN_NOTA));
   validos.sort((a, b) => b.sales - a.sales);
   const grupos = [];
   for (const a of validos) {
