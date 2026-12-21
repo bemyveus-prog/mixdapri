@@ -1,0 +1,45 @@
+name: Oportunidades
+
+# Disparado pelo bot (/oportunidades palavra): acha produtos de alta demanda com muitos anúncios.
+on:
+  workflow_dispatch:
+    inputs:
+      keywords:
+        description: "Palavras-chave separadas por vírgula (vazio = lista padrão)"
+        default: ""
+      chat:
+        description: "Chat do Telegram que recebe o resultado"
+        default: ""
+
+concurrency:
+  group: oportunidades
+  cancel-in-progress: false
+
+env:
+  MARCA: ${{ vars.MARCA }}
+
+jobs:
+  oportunidades:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: automacao
+    env:
+      SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
+      SHOPEE_APP_SECRET: ${{ secrets.SHOPEE_APP_SECRET }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      OPP_KEYWORDS: ${{ inputs.keywords }}
+      OPP_CHAT: ${{ inputs.chat }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automacao/package-lock.json
+      - run: npm ci
+      - run: node oportunidades.mjs
