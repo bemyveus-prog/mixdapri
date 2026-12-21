@@ -7,6 +7,9 @@ on:
       keywords:
         description: "Palavras-chave separadas por vírgula (vazio = lista padrão)"
         default: ""
+      maxvendas:
+        description: "Máximo de vendas somadas por produto (vazio = padrão do config)"
+        default: ""
       chat:
         description: "Chat do Telegram que recebe o resultado"
         default: ""
@@ -34,6 +37,7 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       OPP_KEYWORDS: ${{ inputs.keywords }}
       OPP_CHAT: ${{ inputs.chat }}
+      OPP_MAX_VENDAS: ${{ inputs.maxvendas }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
