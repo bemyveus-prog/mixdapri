@@ -1,0 +1,54 @@
+name: Storyboard
+
+# Disparado pelo bot (/storyboard LINK 6): roteiro em cenas + prancha de storyboard (imagem) a partir de um produto da Shopee.
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: "Link do produto da Shopee"
+        required: true
+      cenas:
+        description: "Número de cenas (vazio = o Claude decide entre 4 e 8)"
+        default: ""
+      chat:
+        description: "Chat do Telegram que recebe o resultado"
+        default: ""
+
+env:
+  MARCA: ${{ vars.MARCA }}
+
+jobs:
+  storyboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: automacao
+    env:
+      SHOPEE_APP_ID: ${{ secrets.SHOPEE_APP_ID }}
+      SHOPEE_APP_SECRET: ${{ secrets.SHOPEE_APP_SECRET }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      STORY_LINK: ${{ inputs.link }}
+      STORY_CENAS: ${{ inputs.cenas }}
+      STORY_CHAT: ${{ inputs.chat }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automacao/package-lock.json
+      - name: Instalar dependências e navegador
+        run: |
+          npm ci
+          bash "$GITHUB_WORKSPACE/.github/prepara-render.sh"
+      - run: node storyboard.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: storyboard
+          path: automacao/saida-storyboard/*.png
+          if-no-files-found: ignore
+          retention-days: 3
